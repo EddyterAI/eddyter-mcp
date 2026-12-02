@@ -30,6 +30,7 @@ import { registerEddyterTools, SERVER_INSTRUCTIONS } from "./tools.js";
 import { EddyterOAuthProvider } from "./oauth/provider.js";
 import { verifyAssertion } from "./oauth/assertion.js";
 import { detectSignupSource } from "./oauth/source.js";
+import { observeRequest } from "./usage.js";
 
 const baseConfig = loadConfig();
 const PORT = Number(process.env.PORT ?? 8789);
@@ -175,14 +176,20 @@ app.post("/mcp", bearer, async (req: Request, res: Response) => {
       { name: "eddyter", version: "0.1.0" },
       { instructions: SERVER_INSTRUCTIONS },
     );
-    // Which app this token belongs to, for tool-call analytics (same values as signup source).
+    // Which app this token belongs to, for usage logging (same values as signup source).
     const oauthClient = auth?.clientId
       ? await provider.clientsStore.getClient(auth.clientId)
       : undefined;
     const mcpClient = oauthClient
       ? detectSignupSource(oauthClient.client_name, oauthClient.redirect_uris[0] ?? "")
       : undefined;
-    registerEddyterTools(server, client, baseConfig.allowWrites, mcpClient);
+    const usage = observeRequest(req, res, {
+      transport: "oauth",
+      licenseKey,
+      client: mcpClient,
+      eddyter: client,
+    });
+    registerEddyterTools(server, client, baseConfig.allowWrites, usage);
 
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {

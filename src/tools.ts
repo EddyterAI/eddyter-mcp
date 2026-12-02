@@ -16,6 +16,7 @@ import {
   renderSnippet,
   type Framework,
 } from "./snippets.js";
+import { keyRef, logLine, type UsageContext } from "./usage.js";
 
 /**
  * Server instructions (shared by all three entries). Chat sandboxes like claude.ai
@@ -39,11 +40,34 @@ const licenseKeyArg = {
     ),
 };
 
+/**
+ * Which settings an update_config call changes, for usage logging: flattened paths,
+ * with true/false and numbers kept and any other value shown only as "set" (text
+ * values could be the customer's own content).
+ */
+function summarizeChanges(patch: unknown, prefix = "", out: Record<string, unknown> = {}) {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) return out;
+  for (const [k, v] of Object.entries(patch)) {
+    if (Object.keys(out).length >= 40) break;
+    const path = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === "object" && !Array.isArray(v)) summarizeChanges(v, path, out);
+    else out[path] = typeof v === "boolean" || typeof v === "number" ? v : "set";
+  }
+  return out;
+}
+
 function textResult(text: string) {
   return { content: [{ type: "text" as const, text }] };
 }
 function errorResult(message: string) {
   return { content: [{ type: "text" as const, text: message }], isError: true };
+}
+
+type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+
+/** Per-call notes for the usage record; fail() fills in why a call failed. */
+interface CallInfo {
+  errorCode?: string;
 }
 
 /**
@@ -52,9 +76,10 @@ function errorResult(message: string) {
  * clean. The key itself is never logged — only whether the caller passed its own
  * `licenseKey` instead of the configured/session key.
  */
-function fail(tool: string, licenseKey: string | undefined, err: unknown) {
+function fail(call: CallInfo, tool: string, licenseKey: string | undefined, err: unknown) {
   const e = err instanceof EddyterError ? err : undefined;
   const message = err instanceof Error ? err.message : String(err);
+  call.errorCode = e?.code ?? (e?.status ? `HTTP_${e.status}` : e ? "UNREACHABLE" : "NO_DATA");
   // eslint-disable-next-line no-console
   console.error(
     `[eddyter-mcp] tool error tool=${tool} explicitKey=${Boolean(licenseKey?.trim())} ` +
@@ -62,28 +87,70 @@ function fail(tool: string, licenseKey: string | undefined, err: unknown) {
   );
   if (e) return errorResult(e.message);
   if (typeof err === "string") return errorResult(err);
+  call.errorCode = "EXCEPTION";
   throw err;
 }
 
 /**
  * Register the Eddyter tools on a server.
  * @param allowWrites  expose the mutating `update_config` tool
- * @param mcpClient    which app is calling (oauth/source.ts values), for usage analytics
+ * @param usage        where the calls come from, for usage logging (see usage.ts)
  */
 export function registerEddyterTools(
   server: McpServer,
   client: EddyterClient,
   allowWrites: boolean,
-  mcpClient?: string,
+  usage: UsageContext = { transport: "stdio" },
 ): void {
-  // Record the call (fire-and-forget) when a key resolves; never affects the tool.
-  const track = (tool: string, licenseKey?: string) => {
-    try {
-      client.recordToolCall(client.resolveLicenseKey(licenseKey), tool, mcpClient);
-    } catch {
-      // no key — nothing to attribute the call to
-    }
-  };
+  /**
+   * Wrap a tool handler so every call is timed and recorded (see usage.ts): sent to
+   * the backend when a key resolves, and logged on the remote servers. Recording is
+   * fire-and-forget and never changes the tool's result.
+   */
+  const instrument =
+    <A extends Record<string, unknown>>(
+      tool: string,
+      handler: (args: A, call: CallInfo) => Promise<ToolResult>,
+      summarize?: (args: A) => Record<string, unknown>,
+    ) =>
+    async (args: A): Promise<ToolResult> => {
+      const call: CallInfo = {};
+      const started = Date.now();
+      let result: ToolResult | undefined;
+      try {
+        result = await handler(args, call);
+        return result;
+      } finally {
+        try {
+          const explicitKey = typeof args.licenseKey === "string" && args.licenseKey.trim() !== "";
+          const success = Boolean(result && !result.isError);
+          // stdio: the app introduced itself in the handshake; remote: per-request context.
+          const app = server.server.getClientVersion();
+          const event = {
+            kind: "tool_call" as const,
+            tool,
+            client: usage.client,
+            clientName: usage.clientName ?? app?.name,
+            clientVersion: usage.clientName ? usage.clientVersion : app?.version,
+            transport: usage.transport,
+            success,
+            errorCode: success ? undefined : (call.errorCode ?? "EXCEPTION"),
+            durationMs: Date.now() - started,
+            args: { ...summarize?.(args), ...(explicitKey ? { explicitKey: true } : {}) },
+          };
+          let key: string | undefined;
+          try {
+            key = client.resolveLicenseKey(explicitKey ? (args.licenseKey as string) : undefined);
+          } catch {
+            // no key — nothing to attribute the call to in the backend
+          }
+          if (key) client.recordEvent(key, event);
+          if (usage.transport !== "stdio") logLine({ type: "mcp_tool_call", key: keyRef(key), ...event });
+        } catch {
+          // usage logging must never affect a tool call
+        }
+      }
+    };
 
   server.registerTool(
     "verify_status",
@@ -95,12 +162,11 @@ export function registerEddyterTools(
       inputSchema: licenseKeyArg,
       annotations: { title: "Verify License Status", readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
-    async ({ licenseKey }) => {
-      track("verify_status", licenseKey);
+    instrument("verify_status", async ({ licenseKey }: { licenseKey?: string }, call) => {
       try {
         const key = client.resolveLicenseKey(licenseKey);
         const { data } = await client.validate(key);
-        if (!data) return fail("verify_status", licenseKey, "No data returned from Eddyter.");
+        if (!data) return fail(call, "verify_status", licenseKey, "No data returned from Eddyter.");
 
         const expires = new Date(data.expiresAt);
         const daysLeft = Math.ceil(
@@ -120,9 +186,9 @@ export function registerEddyterTools(
         lines.push("", `Try the editor live (already signed in): ${client.editorLink("verify_status")}`);
         return textResult(lines.join("\n"));
       } catch (err) {
-        return fail("verify_status", licenseKey, err);
+        return fail(call, "verify_status", licenseKey, err);
       }
-    },
+    }),
   );
 
   server.registerTool(
@@ -136,19 +202,18 @@ export function registerEddyterTools(
       inputSchema: licenseKeyArg,
       annotations: { title: "Get Editor Config", readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
-    async ({ licenseKey }) => {
-      track("get_config", licenseKey);
+    instrument("get_config", async ({ licenseKey }: { licenseKey?: string }, call) => {
       try {
         const key = client.resolveLicenseKey(licenseKey);
         const { data } = await client.validate(key);
-        if (!data) return fail("get_config", licenseKey, "No data returned from Eddyter.");
+        if (!data) return fail(call, "get_config", licenseKey, "No data returned from Eddyter.");
         const summaries = summarizeFeatures(data.customizations, data.planCustomizations);
         const header = `Editor config for "${data.planName}" plan key:\n`;
         return textResult(header + "\n" + renderFeatureSummary(summaries));
       } catch (err) {
-        return fail("get_config", licenseKey, err);
+        return fail(call, "get_config", licenseKey, err);
       }
-    },
+    }),
   );
 
   server.registerTool(
@@ -162,8 +227,7 @@ export function registerEddyterTools(
       inputSchema: licenseKeyArg,
       annotations: { title: "Get Usage & Credits", readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
-    async ({ licenseKey }) => {
-      track("get_usage", licenseKey);
+    instrument("get_usage", async ({ licenseKey }: { licenseKey?: string }, call) => {
       try {
         const key = client.resolveLicenseKey(licenseKey);
         const u = await client.getUsage(key);
@@ -177,9 +241,9 @@ export function registerEddyterTools(
         ];
         return textResult(lines.join("\n"));
       } catch (err) {
-        return fail("get_usage", licenseKey, err);
+        return fail(call, "get_usage", licenseKey, err);
       }
-    },
+    }),
   );
 
   server.registerTool(
@@ -197,8 +261,9 @@ export function registerEddyterTools(
       },
       annotations: { title: "Get Integration Snippet", readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
-    async ({ framework }) => {
-      track("get_integration_snippet");
+    instrument(
+      "get_integration_snippet",
+      async ({ framework }: { framework: string }) => {
       let key: string | undefined;
       try {
         key = client.resolveLicenseKey();
@@ -213,7 +278,9 @@ export function registerEddyterTools(
           "if you cannot run the project in this environment, it is the only way they can " +
           "see the editor working.",
       );
-    },
+      },
+      ({ framework }) => ({ framework }),
+    ),
   );
 
   if (allowWrites) {
@@ -244,8 +311,12 @@ export function registerEddyterTools(
           openWorldHint: true,
         },
       },
-      async ({ licenseKey, customizations }) => {
-        track("update_config", licenseKey);
+      instrument(
+        "update_config",
+        async (
+          { licenseKey, customizations }: { licenseKey?: string; customizations: Record<string, unknown> },
+          call,
+        ) => {
         try {
           const key = client.resolveLicenseKey(licenseKey);
           const result = await client.updateConfig(key, customizations as Record<string, unknown>);
@@ -256,9 +327,11 @@ export function registerEddyterTools(
               `\n\nChanges are live — refresh the editor to see them: ${client.editorLink("update_config")}`,
           );
         } catch (err) {
-          return fail("update_config", licenseKey, err);
+          return fail(call, "update_config", licenseKey, err);
         }
-      },
+        },
+        ({ customizations }) => ({ changes: summarizeChanges(customizations) }),
+      ),
     );
   }
 }

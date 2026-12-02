@@ -27,6 +27,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { loadConfig } from "./config.js";
 import { EddyterClient } from "./client.js";
 import { registerEddyterTools, SERVER_INSTRUCTIONS } from "./tools.js";
+import { observeRequest } from "./usage.js";
 
 const baseConfig = loadConfig();
 const PORT = Number(process.env.PORT ?? 8787);
@@ -60,11 +61,12 @@ const mcpHandler = async (req: Request, res: Response) => {
   try {
     // Per-request server + client scoped to this caller's key, then shared tools.
     const client = new EddyterClient({ ...baseConfig, defaultLicenseKey: licenseKey });
+    const usage = observeRequest(req, res, { transport: "http", licenseKey, eddyter: client });
     const server = new McpServer(
       { name: "eddyter", version: "0.1.0" },
       { instructions: SERVER_INSTRUCTIONS },
     );
-    registerEddyterTools(server, client, baseConfig.allowWrites);
+    registerEddyterTools(server, client, baseConfig.allowWrites, usage);
 
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {
