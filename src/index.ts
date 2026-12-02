@@ -13,6 +13,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { loadConfig } from "./config.js";
 import { EddyterClient } from "./client.js";
 import { registerEddyterTools, SERVER_INSTRUCTIONS } from "./tools.js";
+import { clientFromAppName, type UsageContext } from "./usage.js";
 
 const config = loadConfig();
 const client = new EddyterClient(config);
@@ -21,7 +22,25 @@ const server = new McpServer(
   { name: "eddyter", version: "0.1.0" },
   { instructions: SERVER_INSTRUCTIONS },
 );
-registerEddyterTools(server, client, config.allowWrites);
+// The app introduces itself in the MCP handshake; tools read it from the server.
+const usage: UsageContext = { transport: "stdio" };
+registerEddyterTools(server, client, config.allowWrites, usage);
+
+// Record the handshake ("connect": which app and version) when a key is configured.
+server.server.oninitialized = () => {
+  const app = server.server.getClientVersion();
+  usage.client = clientFromAppName(app?.name);
+  if (!config.defaultLicenseKey) return;
+  client.recordEvent(config.defaultLicenseKey, {
+    kind: "connect",
+    tool: "initialize",
+    client: usage.client,
+    clientName: app?.name,
+    clientVersion: app?.version,
+    transport: "stdio",
+    success: true,
+  });
+};
 
 async function main() {
   const transport = new StdioServerTransport();

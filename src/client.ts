@@ -6,6 +6,7 @@
  */
 
 import { liveEditorUrl, type EddyterConfig } from "./config.js";
+import type { McpEvent } from "./usage.js";
 
 /** Subset of the /api/license/validate response we rely on. */
 export interface ValidateResponse {
@@ -63,6 +64,8 @@ export class EddyterClient {
         "No Eddyter license key provided. Set EDDYTER_LICENSE_KEY in your MCP client " +
           "config, or pass `licenseKey` to the tool. Create a key at " +
           "https://www.eddyter.com/user/license-key",
+        undefined,
+        "NO_LICENSE_KEY",
       );
     }
     return key;
@@ -74,17 +77,17 @@ export class EddyterClient {
   }
 
   /**
-   * POST /api/license/mcp-event — record a tool call for analytics. Fire-and-forget:
-   * never awaited by tools, 2s timeout, every error swallowed. It does not count as
-   * an editor load (unlike validate with trackLoad).
+   * POST /api/license/mcp-event — record a tool call or MCP handshake for analytics
+   * (see usage.ts). Fire-and-forget: never awaited by tools, 2s timeout, every error
+   * swallowed. It does not count as an editor load (unlike validate with trackLoad).
    */
-  recordToolCall(licenseKey: string, tool: string, client?: string): void {
+  recordEvent(licenseKey: string, event: McpEvent): void {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 2000);
     fetch(`${this.config.baseUrl}/api/license/mcp-event`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-API-Key": licenseKey },
-      body: JSON.stringify(client ? { tool, client } : { tool }),
+      body: JSON.stringify(event),
       signal: controller.signal,
     })
       .then((res) => res.body?.cancel())

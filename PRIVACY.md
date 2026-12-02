@@ -1,6 +1,6 @@
 # Privacy Policy — Eddyter MCP Server
 
-_Last updated: 2026-06-07_
+_Last updated: 2026-12-02_
 
 The Eddyter MCP server ("the connector") lets an AI tool you control
 (Claude, Cursor, etc.) read and configure your [Eddyter](https://www.eddyter.com)
@@ -27,9 +27,26 @@ order to:
 - It does **not** access, read, or transmit your own third-party AI provider keys
   (OpenAI, Anthropic, etc.). Those "bring your own key" secrets are never exposed
   to the connector.
-- It does **not** collect analytics, telemetry, or personal data.
+- It does **not** see or record your prompts or conversations, and it does not
+  record what the tools return.
 - It does **not** read your files, environment, or anything beyond the license key
   you provide to it.
+
+## Usage records
+
+So we can understand how Eddyter is used from AI tools and fix what breaks, each
+tool call is recorded against the account that owns the license key:
+
+- the tool's name, whether it succeeded (and an error code if not), and how long it took;
+- which AI app made the call and its version (for example "claude-ai 0.1.0"), and
+  how it connected (local, connector URL or directory connector);
+- a short summary of the request that never includes text you wrote: for example
+  the framework asked for (`get_integration_snippet`), or which settings were
+  switched on or off (`update_config`).
+
+The hosted connector at `mcp.eddyter.com` also keeps request logs with the same
+details. In those logs a license key appears only as a short one-way hash. We use
+these records only to run and improve Eddyter, and do not sell or share them.
 
 ## Where your data goes
 
