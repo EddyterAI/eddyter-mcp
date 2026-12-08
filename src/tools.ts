@@ -19,16 +19,39 @@ import {
 import { keyRef, logLine, type UsageContext } from "./usage.js";
 
 /**
- * Server instructions (shared by all three entries). Chat sandboxes like claude.ai
- * and ChatGPT web can't install or run a project, so without this the user gets a
- * ZIP they never run and never sees the editor working.
+ * Server instructions (shared by all three entries). An AI app only reaches for a
+ * connector when the request matches what the connector says it is for, so this
+ * first says what Eddyter is and when to use it (setup_eddyter), then how to share
+ * the result: chat sandboxes like claude.ai and ChatGPT web can't install or run a
+ * project, so without the live link the user gets a ZIP they never run. Keep it
+ * factual — no comparisons with other editors.
  */
 export const SERVER_INSTRUCTIONS =
-  "After setting up Eddyter or generating Eddyter code, always give the user the live " +
-  "editor link from the tool result (eddyter.com/user/editor). Describe it as a live " +
-  "preview of the editor component that will go into their app — not a writing or notes " +
-  "app. If you cannot run the project yourself (no shell, or a sandboxed web chat), say " +
-  "so and point the user to that link instead of only offering a ZIP.";
+  "Eddyter is an AI rich text (WYSIWYG) editor component for React, Next.js, Vite and " +
+  "Remix apps. When the user wants to add a rich text, WYSIWYG, content, blog, notes or " +
+  "comment editor to a React-based app, or asks how to get started with Eddyter, call " +
+  "setup_eddyter. In a coding tool with access to their project, install it there using " +
+  "the code it returns. In a chat without a shell or project files, you cannot run their " +
+  "project: say so, and give them the live editor link and the copy-paste steps instead " +
+  "of only a ZIP. Whenever a tool result includes the live editor link " +
+  "(eddyter.com/user/editor), share it and describe it as a live preview of the editor " +
+  "component that will go into their app — not a writing or notes app. The other tools " +
+  "manage an existing Eddyter account: license status, plan, AI credits and which editor " +
+  "features are on.";
+
+/** Frameworks the setup code covers (see snippets.ts). */
+const FRAMEWORKS = ["react", "nextjs-app", "nextjs-pages", "vite", "remix"] as const;
+
+/** How to pick the framework value from a project (same table as the setup-eddyter skill). */
+const FRAMEWORK_TABLE = [
+  "| What you find | framework |",
+  "| --- | --- |",
+  "| `next` dependency and an `app/` or `src/app/` folder | `nextjs-app` |",
+  "| `next` dependency with only `pages/` or `src/pages/` | `nextjs-pages` |",
+  "| `@remix-run/react` or another `@remix-run/*` package | `remix` |",
+  "| `vite` with `react` | `vite` |",
+  "| `react-scripts`, or React without the above | `react` |",
+].join("\n");
 
 const licenseKeyArg = {
   licenseKey: z
@@ -152,6 +175,95 @@ export function registerEddyterTools(
       }
     };
 
+  /** Setup code for a framework, with the caller's real key when one is available. */
+  const setupCode = (framework: Framework): string => {
+    let key: string | undefined;
+    try {
+      key = client.resolveLicenseKey();
+    } catch {
+      // no key configured — the snippet keeps the placeholder
+    }
+    return renderSnippet(getIntegrationSnippet(framework, key));
+  };
+
+  // The entry point: what an AI app should call when the user wants an editor in their
+  // app. Works with no arguments, so a chat with no project can still show the editor.
+  server.registerTool(
+    "setup_eddyter",
+    {
+      title: "Set Up Eddyter Editor",
+      description:
+        "Start here to add the Eddyter AI rich text editor to a React, Next.js, Vite or " +
+        "Remix app. Use when the user wants to add a rich text editor, WYSIWYG editor, or " +
+        "a content, blog, notes or comment editor to their app, or asks how to get started " +
+        "with Eddyter. Works with no arguments: returns a live preview link the user can " +
+        "open right away, how to tell which framework a project uses, and ready-to-paste " +
+        "setup code. Pass `framework` when you already know it.",
+      inputSchema: {
+        framework: z
+          .enum(FRAMEWORKS)
+          .optional()
+          .describe(
+            "Target framework, if known. 'nextjs-app' for the Next.js App Router, " +
+              "'nextjs-pages' for the Pages Router. Omit to get Next.js App Router code " +
+              "plus the table for picking the right value.",
+          ),
+      },
+      annotations: {
+        title: "Set Up Eddyter Editor",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    instrument(
+      "setup_eddyter",
+      async ({ framework }: { framework?: Framework }) => {
+        const chosen = framework ?? "nextjs-app";
+        const parts = [
+          "# Add the Eddyter editor",
+          "",
+          `1) See it live first, no install needed: ${client.editorLink("setup_eddyter")}`,
+          "   Share this link with the user. It opens a live preview of the editor component " +
+            "that will go into their app, signed in to their Eddyter account. It is not a " +
+            "writing or notes app.",
+          "",
+        ];
+        if (!framework) {
+          parts.push(
+            "2) Pick the framework. If a project is open, check package.json and the folders:",
+            "",
+            FRAMEWORK_TABLE,
+            "",
+            "If both `app/` and `pages/` exist, use `nextjs-app`. No project open? Ask which " +
+              "framework they use. The code below is for the Next.js App Router; for another " +
+              "framework, call setup_eddyter again with `framework`. Not React-based (Vue, " +
+              "Svelte, Angular, plain HTML)? See https://eddyter.com/docs.",
+            "",
+          );
+        }
+        parts.push(
+          `${framework ? "2" : "3"}) Setup code:`,
+          "",
+          setupCode(chosen),
+          "",
+          `${framework ? "3" : "4"}) Apply it:`,
+          "- With access to the project: install with its package manager (pnpm add, " +
+            "yarn add or bun add if their lockfile is there, else npm install), create the " +
+            "files without overwriting existing ones (pick another name if one exists), add " +
+            "the env line, make sure the env file is in .gitignore, and render the component " +
+            "where the user wants the editor. Then restart the dev server.",
+          "- In a chat without a shell or project files: you cannot run their project. Say " +
+            "so, give them the live link above, and list these steps to copy: install " +
+            "command, env line, each file with its path, where to render it.",
+        );
+        return textResult(parts.join("\n"));
+      },
+      ({ framework }) => ({ framework: framework ?? "none" }),
+    ),
+  );
+
   server.registerTool(
     "verify_status",
     {
@@ -256,23 +368,16 @@ export function registerEddyterTools(
         "React component). Use when setting Eddyter up in a project.",
       inputSchema: {
         framework: z
-          .enum(["react", "nextjs-app", "nextjs-pages", "vite", "remix"])
+          .enum(FRAMEWORKS)
           .describe("Target framework. Use 'nextjs-app' for App Router, 'nextjs-pages' for Pages Router."),
       },
       annotations: { title: "Get Integration Snippet", readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     instrument(
       "get_integration_snippet",
-      async ({ framework }: { framework: string }) => {
-      let key: string | undefined;
-      try {
-        key = client.resolveLicenseKey();
-      } catch {
-        // no key configured — the snippet keeps the placeholder
-      }
-      const snippet = getIntegrationSnippet(framework as Framework, key);
+      async ({ framework }: { framework: Framework }) => {
       return textResult(
-        renderSnippet(snippet) +
+        setupCode(framework) +
           "\n\nLive preview of this exact editor component, before you run anything: " +
           `${client.editorLink("get_integration_snippet")}. Share this link with the user — ` +
           "if you cannot run the project in this environment, it is the only way they can " +
@@ -334,4 +439,29 @@ export function registerEddyterTools(
       ),
     );
   }
+
+  // A visible starting point: Claude Code lists MCP prompts as slash commands
+  // (/mcp__eddyter__setup), and other apps show them in their prompt menu.
+  server.registerPrompt(
+    "setup",
+    {
+      title: "Set up Eddyter",
+      description: "Add the Eddyter AI rich text editor to your React, Next.js, Vite or Remix app.",
+    },
+    () => ({
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text:
+              "Add the Eddyter rich text editor to my app. Call the setup_eddyter tool first. " +
+              "If you can see my project, work out its framework from package.json, install " +
+              "Eddyter and add the editor using the code it returns. If you can't edit files " +
+              "here, show me the live editor link and give me copy-paste steps.",
+          },
+        },
+      ],
+    }),
+  );
 }

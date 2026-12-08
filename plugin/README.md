@@ -39,6 +39,7 @@ You need an Eddyter account with a license key. Create one at <https://www.eddyt
 
 | Tool | Mode | What it does |
 | --- | --- | --- |
+| `setup_eddyter` | read | Start here: a live preview link, how to pick the framework, and setup code. |
 | `verify_status` | read | Whether the key is valid and active: plan, expiry, subscription, warnings. |
 | `get_config` | read | Which editor features are on, off, or locked by your plan. |
 | `get_usage` | read | Credits remaining, usage this period, days until reset. |

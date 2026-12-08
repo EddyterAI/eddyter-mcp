@@ -1,6 +1,6 @@
 {
   "name": "eddyter",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Manage your Eddyter AI rich text editor from Claude. Add it to a React, Next.js, Vite or Remix app in minutes, check your license, plan and credits, and turn editor features on or off live, with no redeploy.",
   "author": {
     "name": "EddyterAI",

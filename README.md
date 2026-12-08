@@ -29,6 +29,7 @@ so a pasted key can't change the live editor unless the admin allows it.
 
 | Tool | Mode | What it does |
 | --- | --- | --- |
+| `setup_eddyter` | read | Start here: live editor link, how to pick the framework, and setup code. Works with no arguments. |
 | `verify_status` | read | Is the key valid/active? Plan, expiry, subscription, BYOK, warnings. |
 | `get_config` | read | Which editor features are enabled, off-but-allowed, or locked by plan. |
 | `get_usage` | read | Credits remaining, usage this period, days until reset. |
