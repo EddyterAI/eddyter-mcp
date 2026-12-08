@@ -35,7 +35,7 @@ If no project is open (for example, in a chat without file access), ask which fr
 
 ## 3. Get the official setup code
 
-Call `get_integration_snippet` with the framework value. Treat its output as the source of truth. Do not write the editor setup from memory: the client-only (no server rendering) boundary is the part that most often goes wrong, and the snippet gets it right.
+Call `setup_eddyter` with the framework value (with no value it returns Next.js App Router code and the table above). It also returns the live editor link: share it with the user so they can see the editor working before anything is installed. Treat its output as the source of truth. Do not write the editor setup from memory: the client-only (no server rendering) boundary is the part that most often goes wrong, and the snippet gets it right.
 
 ## 4. Apply it
 
@@ -44,7 +44,7 @@ When you can edit files:
 1. **Fit the project layout.** If the project keeps code under `src/`, put the components there (for example `src/components/Editor.tsx`) and fix import paths. If the project has no TypeScript, save files as `.jsx`, and remove the `!` non-null assertions and `as any` casts.
 2. **Never overwrite.** If a file with the same name exists, use a different name (for example `EddyterEditor.tsx`) and tell the user.
 3. **Install the package** with the project's package manager: `pnpm add eddyter` if there is a `pnpm-lock.yaml`, `yarn add eddyter` for `yarn.lock`, `bun add eddyter` for `bun.lockb` or `bun.lock`, otherwise `npm install eddyter`. Remix also needs `remix-utils`.
-4. **Add the env variable** to the env file the snippet names, with a placeholder value. Make sure that env file is listed in `.gitignore` (add it if missing). Never write the user's real key into a file that will be committed. Tell the user to paste their key from https://www.eddyter.com/user/license-key and to restart the dev server afterwards.
+4. **Add the env variable** to the env file the snippet names, exactly as the snippet gives it (it already holds the user's key when the connector knows it). Make sure that env file is listed in `.gitignore` (add it if missing), and never write the key into a file that will be committed. If the snippet shows `your_key_here`, tell the user to paste their key from https://www.eddyter.com/user/license-key. Restart the dev server afterwards.
 5. **Show the editor on a page.** Ask where it should appear if the user hasn't said, then render the component from the snippet there (for the Next.js App Router, render `<EditorClient />`).
 
 When you cannot edit files, give the user numbered copy-paste steps in this order: install command, env line, each file with its path, where to render it.

@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Eddyter, the AI rich text editor. Set it up and manage it from Claude.",
-    "version": "0.1.7"
+    "version": "0.1.8"
   },
   "plugins": [
     {

@@ -16,7 +16,8 @@ order to:
 - verify the key's status, plan, and expiry (`verify_status`);
 - read the editor feature configuration tied to that key (`get_config`);
 - read AI usage and credit totals for the key's account (`get_usage`);
-- generate integration code locally — no network call (`get_integration_snippet`);
+- generate setup and integration code locally — no network call (`setup_eddyter`,
+  `get_integration_snippet`);
 - change the key's editor feature configuration, **only when you have explicitly
   enabled writes** (`update_config`).
 
@@ -41,7 +42,7 @@ tool call is recorded against the account that owns the license key:
 - which AI app made the call and its version (for example "claude-ai 0.1.0"), and
   how it connected (local, connector URL or directory connector);
 - a short summary of the request that never includes text you wrote: for example
-  the framework asked for (`get_integration_snippet`), or which settings were
+  the framework asked for (`setup_eddyter`, `get_integration_snippet`), or which settings were
   switched on or off (`update_config`).
 
 The hosted connector at `mcp.eddyter.com` also keeps request logs with the same
