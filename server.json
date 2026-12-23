@@ -1,0 +1,44 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.EddyterAI/eddyter-mcp",
+  "title": "Eddyter",
+  "description": "Add the Eddyter AI rich text editor to React apps, check your license and toggle editor features.",
+  "websiteUrl": "https://www.eddyter.com",
+  "repository": {
+    "url": "https://github.com/EddyterAI/eddyter-mcp",
+    "source": "github"
+  },
+  "version": "0.3.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.eddyter.com/mcp"
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "eddyter-mcp",
+      "version": "0.3.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "EDDYTER_LICENSE_KEY",
+          "description": "Your Eddyter license key (eddyt_...) from https://www.eddyter.com/user/license-key",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "EDDYTER_ALLOW_WRITES",
+          "description": "Set to true to let the agent change live editor features (update_config). Off by default.",
+          "isRequired": false,
+          "format": "boolean",
+          "default": "false"
+        }
+      ]
+    }
+  ]
+}

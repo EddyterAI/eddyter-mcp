@@ -1,6 +1,7 @@
 {
   "name": "eddyter-mcp",
   "version": "0.3.0",
+  "mcpName": "io.github.EddyterAI/eddyter-mcp",
   "private": false,
   "description": "MCP server for Eddyter — let your AI agent set up and configure the Eddyter editor.",
   "license": "MIT",
